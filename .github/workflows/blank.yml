@@ -74,7 +74,11 @@ jobs:
         shell: bash
         run: |
           ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -name 'Dindigul_City_Bus_Simulator_v5.4*.zip' -print -quit)"
+            -name 'Dindigul_City_Bus_Simulator_v5.5*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -type f \
+              -name 'Dindigul_City_Bus_Simulator_v5.4*.zip' -print -quit)"
+          fi
           if [ -z "$ZIP_FILE" ]; then
             ZIP_FILE="$(find . -maxdepth 1 -type f \
               -name 'Dindigul_City_Bus_Simulator_v5.3*.zip' -print -quit)"
@@ -153,3 +157,4 @@ jobs:
           path: build/android/DindigulCityBusSimulator-debug.apk
           if-no-files-found: error
           retention-days: 14
+
