@@ -18,17 +18,43 @@ jobs:
       image: barichello/godot-ci:4.8
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Prepare Godot and Android export templates
+      - name: Install Linux dependencies
         shell: bash
         run: |
-          mkdir -p "$HOME/.config" "$HOME/.local/share/godot/export_templates"
-          if [ -d /root/.config/godot ]; then
-            cp -a /root/.config/godot "$HOME/.config/"
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            fontconfig libfontconfig1 openjdk-17-jdk-headless unzip
+          fc-cache -f
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate Android SDK and install required packages
+        shell: bash
+        run: |
+          SDKMANAGER="$(find / -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager was not found in the build image."
+            exit 1
           fi
-          if [ -d "/root/.local/share/godot/export_templates/4.8.stable" ]; then
+
+          SDK_ROOT="$(dirname "$(dirname "$(dirname "$SDKMANAGER")")")"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "Using Android SDK: $SDK_ROOT"
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.1.0"
+
+      - name: Prepare Godot export templates
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          if [ -d /root/.local/share/godot/export_templates/4.8.stable ]; then
             cp -a /root/.local/share/godot/export_templates/4.8.stable \
               "$HOME/.local/share/godot/export_templates/"
           fi
@@ -38,15 +64,18 @@ jobs:
         shell: bash
         run: |
           ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -name 'Dindigul_City_Bus_Simulator_v5.2*.zip' -print -quit)"
+            -name 'Dindigul_City_Bus_Simulator_v5.3*.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Could not find Dindigul_City_Bus_Simulator_v5.2*.zip in the repository root."
+            ZIP_FILE="$(find . -maxdepth 1 -type f \
+              -name 'Dindigul_City_Bus_Simulator_v5.2*.zip' -print -quit)"
+          fi
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::Upload the v5.3 project ZIP (or v5.2 ZIP) to the repository root."
             exit 1
           fi
 
           mkdir -p extracted_project
           unzip -q "$ZIP_FILE" -d extracted_project
-
           PROJECT_FILE="$(find extracted_project -type f -name project.godot \
             -not -path '*/source_history/*' -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
@@ -72,7 +101,7 @@ jobs:
             "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: Dindigul-City-Bus-Simulator-Android-APK
           path: build/android/DindigulCityBusSimulator-debug.apk
