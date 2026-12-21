@@ -38,23 +38,17 @@ jobs:
             echo "::error::Android sdkmanager was not found in the build image."
             exit 1
           fi
-
           SDK_ROOT="$(dirname "$(dirname "$(dirname "$(dirname "$SDKMANAGER")")")")"
           JAVA_BIN="$(readlink -f "$(command -v java)")"
           JAVA_HOME_DIR="$(dirname "$(dirname "$JAVA_BIN")")"
-
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_DIR" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
-            "cmdline-tools;latest" \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.1.0"
-
+            "cmdline-tools;latest" "platform-tools" \
+            "platforms;android-36" "build-tools;36.1.0"
           test -d "$SDK_ROOT/cmdline-tools/latest"
           test -d "$SDK_ROOT/build-tools/36.1.0"
           echo "sdk_root=$SDK_ROOT" >> "$GITHUB_OUTPUT"
@@ -74,31 +68,22 @@ jobs:
         shell: bash
         run: |
           ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -name 'Dindigul_City_Bus_Simulator_v5.5*.zip' -print -quit)"
+            -name 'Dindigul_City_Bus_Simulator_v5.6*.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
             ZIP_FILE="$(find . -maxdepth 1 -type f \
-              -name 'Dindigul_City_Bus_Simulator_v5.4*.zip' -print -quit)"
+              -name 'Dindigul_City_Bus_Simulator_v5.5*.zip' -print -quit)"
           fi
           if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE="$(find . -maxdepth 1 -type f \
-              -name 'Dindigul_City_Bus_Simulator_v5.3*.zip' -print -quit)"
-          fi
-          if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Upload the v5.4 (or v5.3) project ZIP to the repository root."
+            echo "::error::Upload the v5.6 project ZIP to the repository root."
             exit 1
           fi
-
           mkdir -p extracted_project
           unzip -q "$ZIP_FILE" -d extracted_project
           PROJECT_FILE="$(find extracted_project -type f -name project.godot \
             -not -path '*/source_history/*' -print -quit)"
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::project.godot was not found inside the ZIP."
-            exit 1
-          fi
+          test -n "$PROJECT_FILE" || { echo "::error::project.godot missing"; exit 1; }
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Godot project found at: $PROJECT_DIR"
 
       - name: Configure Godot Android export and debug keystore
         shell: bash
@@ -113,15 +98,11 @@ jobs:
             -alias androiddebugkey \
             -dname "CN=Android Debug,O=Android,C=US" \
             -keyalg RSA -keysize 2048 -validity 10000
-
-          PRESET="$PROJECT_DIR/export_presets.cfg"
           sed -i \
             -e 's|^keystore/debug=""|keystore/debug="/tmp/dindigul-debug.keystore"|' \
             -e 's|^keystore/debug_user=""|keystore/debug_user="androiddebugkey"|' \
             -e 's|^keystore/debug_password=""|keystore/debug_password="android"|' \
-            "$PRESET"
-
-          mkdir -p "$HOME/.config/godot"
+            "$PROJECT_DIR/export_presets.cfg"
           cat > /tmp/editor_settings-4.tres <<EOF
           [resource]
           export/android/android_sdk_path = "$SDK_ROOT"
@@ -129,7 +110,6 @@ jobs:
           EOF
 
       - name: Import and validate Godot project
-        shell: bash
         env:
           PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         run: |
@@ -138,17 +118,22 @@ jobs:
             --path "$PROJECT_DIR" --quit
 
       - name: Export Android debug APK
-        shell: bash
         env:
           PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
+        shell: bash
         run: |
-          mkdir -p build/android
+          mkdir -p "$GITHUB_WORKSPACE/build/android"
+          OUTPUT="$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+          case "$OUTPUT" in *.apk) ;; *) echo "::error::Output path must end in .apk"; exit 1;; esac
           godot --headless \
             --editor-settings /tmp/editor_settings-4.tres \
             --path "$PROJECT_DIR" \
-            --export-debug "Android" \
-            "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
-          test -s "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+            --export-debug "Android" "$OUTPUT"
+          if [ ! -s "$OUTPUT" ]; then
+            echo "::error::Godot did not create the APK at $OUTPUT"
+            find "$GITHUB_WORKSPACE/build" -maxdepth 4 -type f -print || true
+            exit 1
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
