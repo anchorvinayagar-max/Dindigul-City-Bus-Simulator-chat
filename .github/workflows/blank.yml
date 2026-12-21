@@ -186,8 +186,10 @@ jobs:
 
           ls -la "build/android"
           mkdir -p "$GITHUB_WORKSPACE/build/android"
+          cp "$APK_REL" "$GITHUB_WORKSPACE/build/android/$APK_NAME"          ls -lh "build/android"
+          mkdir -p "$GITHUB_WORKSPACE/build/android"
           cp "$APK_REL" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
-          file "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
