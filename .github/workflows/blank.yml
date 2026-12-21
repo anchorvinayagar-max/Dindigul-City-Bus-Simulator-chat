@@ -158,18 +158,22 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$PROJECT_DIR/build/android"
-          APK="$PROJECT_DIR/build/android/DindigulCityBusSimulator-debug.apk"
+          APK_NAME="DindigulCityBusSimulator-debug.apk"
+          APK_REL="build/android/$APK_NAME"
+          APK="$PROJECT_DIR/$APK_REL"
 
-          case "$APK" in
+          # Export using a project-relative path. Godot 4.8 Android export
+          # validates the filename supplied to --export-debug.
+          case "$APK_REL" in
             *.apk) ;;
             *) echo "::error::APK output path must end in .apk"; exit 1 ;;
           esac
 
-          # Godot CLI requires the output filename after the preset name.
+          cd "$PROJECT_DIR"
           godot --headless \
             --editor-settings /tmp/editor_settings-4.tres \
-            --path "$PROJECT_DIR" \
-            --export-debug "Android" "$APK"
+            --path . \
+            --export-debug "Android" "$APK_REL"
 
           if [ ! -s "$APK" ]; then
             echo "::error::Godot did not create the expected APK: $APK"
@@ -178,7 +182,7 @@ jobs:
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/build/android"
-          cp "$APK" "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
           file "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
 
       - name: Upload APK artifact
