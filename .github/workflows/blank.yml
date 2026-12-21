@@ -179,17 +179,12 @@ jobs:
           adb kill-server >/dev/null 2>&1 || true
           adb start-server >/dev/null 2>&1 || true
 
-          godot --headless \
+          godot --headless --verbose \
             --editor-settings /tmp/editor_settings-4.tres \
             --path "$PROJECT_DIR" \
-            --export-debug "Android" "$APK_ABS" || true
+            --export-debug "Android" "$APK_ABS"
 
-          if [ ! -s "$APK_ABS" ]; then
-            echo "::error::Godot did not create the expected APK: $APK_ABS"
-            find "$PROJECT_DIR/build" -maxdepth 5 -type f -print || true
-            exit 1
-          fi
-
+          ls -la "$PROJECT_DIR/build/android"
           mkdir -p "$GITHUB_WORKSPACE/build/android"
           cp "$APK_ABS" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
           file "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
