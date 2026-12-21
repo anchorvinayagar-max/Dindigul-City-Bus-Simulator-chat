@@ -23,7 +23,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            fontconfig libfontconfig1 openjdk-17-jdk-headless unzip python3
+            fontconfig libfontconfig1 openjdk-17-jdk-headless unzip python3 android-tools-adb
           fc-cache -f
 
       - name: Checkout repository
@@ -122,9 +122,11 @@ jobs:
 
           python3 - "$PROJECT_DIR/export_presets.cfg" <<'PY'
           from pathlib import Path
-          import sys
+          import re, sys
+
           p = Path(sys.argv[1])
           s = p.read_text(encoding="utf-8")
+
           replacements = {
               'keystore/debug=""': 'keystore/debug="/tmp/dindigul-debug.keystore"',
               'keystore/debug_user=""': 'keystore/debug_user="androiddebugkey"',
@@ -134,7 +136,18 @@ jobs:
               if old not in s:
                   raise SystemExit(f"Expected Android preset setting not found: {old}")
               s = s.replace(old, new, 1)
+
+          apk_rel = "build/android/DindigulCityBusSimulator-debug.apk"
+          if re.search(r'(?m)^export_path=.*$', s):
+              s = re.sub(r'(?m)^export_path=.*$', f'export_path="{apk_rel}"', s, count=1)
+          else:
+              s += f'\nexport_path="{apk_rel}"\n'
+
           p.write_text(s, encoding="utf-8")
+          print("--- export_path lines ---")
+          for i, line in enumerate(s.splitlines(), 1):
+              if "export_path" in line:
+                  print(f"{i}: {line}")
           PY
 
           cat > /tmp/editor_settings-4.tres <<EOF
@@ -160,29 +173,25 @@ jobs:
           mkdir -p "$PROJECT_DIR/build/android"
           APK_NAME="DindigulCityBusSimulator-debug.apk"
           APK_REL="build/android/$APK_NAME"
-          APK="$PROJECT_DIR/$APK_REL"
+          APK_ABS="$PROJECT_DIR/$APK_REL"
 
-          # Export using a project-relative path. Godot 4.8 Android export
-          # validates the filename supplied to --export-debug.
-          case "$APK_REL" in
-            *.apk) ;;
-            *) echo "::error::APK output path must end in .apk"; exit 1 ;;
-          esac
+          export ANDROID_SERIAL=""
+          adb kill-server >/dev/null 2>&1 || true
+          adb start-server >/dev/null 2>&1 || true
 
-          cd "$PROJECT_DIR"
           godot --headless \
             --editor-settings /tmp/editor_settings-4.tres \
-            --path . \
-            --export-debug "Android" "$APK_REL"
+            --path "$PROJECT_DIR" \
+            --export-debug "Android" "$APK_ABS" || true
 
-          if [ ! -s "$APK" ]; then
-            echo "::error::Godot did not create the expected APK: $APK"
+          if [ ! -s "$APK_ABS" ]; then
+            echo "::error::Godot did not create the expected APK: $APK_ABS"
             find "$PROJECT_DIR/build" -maxdepth 5 -type f -print || true
             exit 1
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/build/android"
-          cp "$APK" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
+          cp "$APK_ABS" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
           file "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
 
       - name: Upload APK artifact
