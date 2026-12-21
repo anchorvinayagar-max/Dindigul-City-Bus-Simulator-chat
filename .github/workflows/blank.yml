@@ -29,7 +29,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate Android SDK and install required packages
+      - name: Locate and configure Android SDK
+        id: android
         shell: bash
         run: |
           SDKMANAGER="$(find / -type f -name sdkmanager 2>/dev/null | head -n 1)"
@@ -38,17 +39,26 @@ jobs:
             exit 1
           fi
 
-          SDK_ROOT="$(dirname "$(dirname "$(dirname "$SDKMANAGER")")")"
+          SDK_ROOT="$(dirname "$(dirname "$(dirname "$(dirname "$SDKMANAGER")")")")"
+          JAVA_BIN="$(readlink -f "$(command -v java)")"
+          JAVA_HOME_DIR="$(dirname "$(dirname "$JAVA_BIN")")"
+
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_DIR" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "Using Android SDK: $SDK_ROOT"
 
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "cmdline-tools;latest" \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.1.0"
+
+          test -d "$SDK_ROOT/cmdline-tools/latest"
+          test -d "$SDK_ROOT/build-tools/36.1.0"
+          echo "sdk_root=$SDK_ROOT" >> "$GITHUB_OUTPUT"
+          echo "java_home=$JAVA_HOME_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Prepare Godot export templates
         shell: bash
@@ -64,13 +74,13 @@ jobs:
         shell: bash
         run: |
           ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -name 'Dindigul_City_Bus_Simulator_v5.3*.zip' -print -quit)"
+            -name 'Dindigul_City_Bus_Simulator_v5.4*.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
             ZIP_FILE="$(find . -maxdepth 1 -type f \
-              -name 'Dindigul_City_Bus_Simulator_v5.2*.zip' -print -quit)"
+              -name 'Dindigul_City_Bus_Simulator_v5.3*.zip' -print -quit)"
           fi
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Upload the v5.3 project ZIP (or v5.2 ZIP) to the repository root."
+            echo "::error::Upload the v5.4 (or v5.3) project ZIP to the repository root."
             exit 1
           fi
 
@@ -82,23 +92,59 @@ jobs:
             echo "::error::project.godot was not found inside the ZIP."
             exit 1
           fi
-
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Godot project found at: $PROJECT_DIR"
 
+      - name: Configure Godot Android export and debug keystore
+        shell: bash
+        env:
+          SDK_ROOT: ${{ steps.android.outputs.sdk_root }}
+          JAVA_HOME_DIR: ${{ steps.android.outputs.java_home }}
+          PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
+        run: |
+          keytool -genkeypair -noprompt \
+            -keystore /tmp/dindigul-debug.keystore \
+            -storepass android -keypass android \
+            -alias androiddebugkey \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+
+          PRESET="$PROJECT_DIR/export_presets.cfg"
+          sed -i \
+            -e 's|^keystore/debug=""|keystore/debug="/tmp/dindigul-debug.keystore"|' \
+            -e 's|^keystore/debug_user=""|keystore/debug_user="androiddebugkey"|' \
+            -e 's|^keystore/debug_password=""|keystore/debug_password="android"|' \
+            "$PRESET"
+
+          mkdir -p "$HOME/.config/godot"
+          cat > /tmp/editor_settings-4.tres <<EOF
+          [resource]
+          export/android/android_sdk_path = "$SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME_DIR"
+          EOF
+
       - name: Import and validate Godot project
         shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         run: |
-          godot --headless --editor --path "${{ steps.project.outputs.project_dir }}" --quit
+          godot --headless --editor \
+            --editor-settings /tmp/editor_settings-4.tres \
+            --path "$PROJECT_DIR" --quit
 
       - name: Export Android debug APK
         shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         run: |
           mkdir -p build/android
-          godot --headless --path "${{ steps.project.outputs.project_dir }}" \
+          godot --headless \
+            --editor-settings /tmp/editor_settings-4.tres \
+            --path "$PROJECT_DIR" \
             --export-debug "Android" \
             "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+          test -s "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
