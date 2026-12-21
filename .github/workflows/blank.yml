@@ -1,36 +1,80 @@
-# This is a basic workflow to help you get started with Actions
+name: Godot Android APK Build
 
-name: CI
-
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: ["main"]
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
-    runs-on: ubuntu-latest
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.8
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
-
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      - name: Prepare Godot and Android export templates
+        shell: bash
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          mkdir -p "$HOME/.config" "$HOME/.local/share/godot/export_templates"
+          if [ -d /root/.config/godot ]; then
+            cp -a /root/.config/godot "$HOME/.config/"
+          fi
+          if [ -d "/root/.local/share/godot/export_templates/4.8.stable" ]; then
+            cp -a /root/.local/share/godot/export_templates/4.8.stable \
+              "$HOME/.local/share/godot/export_templates/"
+          fi
+
+      - name: Extract Godot project ZIP
+        id: project
+        shell: bash
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f \
+            -name 'Dindigul_City_Bus_Simulator_v5.2*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::Could not find Dindigul_City_Bus_Simulator_v5.2*.zip in the repository root."
+            exit 1
+          fi
+
+          mkdir -p extracted_project
+          unzip -q "$ZIP_FILE" -d extracted_project
+
+          PROJECT_FILE="$(find extracted_project -type f -name project.godot \
+            -not -path '*/source_history/*' -print -quit)"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::project.godot was not found inside the ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Godot project found at: $PROJECT_DIR"
+
+      - name: Import and validate Godot project
+        shell: bash
+        run: |
+          godot --headless --editor --path "${{ steps.project.outputs.project_dir }}" --quit
+
+      - name: Export Android debug APK
+        shell: bash
+        run: |
+          mkdir -p build/android
+          godot --headless --path "${{ steps.project.outputs.project_dir }}" \
+            --export-debug "Android" \
+            "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Dindigul-City-Bus-Simulator-Android-APK
+          path: build/android/DindigulCityBusSimulator-debug.apk
+          if-no-files-found: error
+          retention-days: 14
