@@ -161,9 +161,9 @@ jobs:
           PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         shell: bash
         run: |
-          godot --headless --editor \
-            --editor-settings /tmp/editor_settings-4.tres \
-            --path "$PROJECT_DIR" --quit
+          mkdir -p "$HOME/.config/godot"
+          cp /tmp/editor_settings-4.tres "$HOME/.config/godot/editor_settings-4.tres"
+          godot --headless --editor --path "$PROJECT_DIR" --quit
 
       - name: Export Android debug APK
         env:
@@ -180,7 +180,6 @@ jobs:
           adb start-server >/dev/null 2>&1 || true
 
           godot --headless --verbose \
-            --editor-settings /tmp/editor_settings-4.tres \
             --path "$PROJECT_DIR" \
             --export-debug "Android" "$APK_ABS"
 
