@@ -170,22 +170,23 @@ jobs:
           PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         shell: bash
         run: |
-          mkdir -p "$PROJECT_DIR/build/android"
           APK_NAME="DindigulCityBusSimulator-debug.apk"
           APK_REL="build/android/$APK_NAME"
-          APK_ABS="$PROJECT_DIR/$APK_REL"
+
+          cd "$GITHUB_WORKSPACE/$PROJECT_DIR"
+          mkdir -p "build/android"
 
           export ANDROID_SERIAL=""
           adb kill-server >/dev/null 2>&1 || true
           adb start-server >/dev/null 2>&1 || true
 
           godot --headless --verbose \
-            --path "$PROJECT_DIR" \
-            --export-debug "Android" "$APK_ABS"
+            --path . \
+            --export-debug "Android" "$APK_REL"
 
-          ls -la "$PROJECT_DIR/build/android"
+          ls -la "build/android"
           mkdir -p "$GITHUB_WORKSPACE/build/android"
-          cp "$APK_ABS" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
+          cp "$APK_REL" "$GITHUB_WORKSPACE/build/android/$APK_NAME"
           file "$GITHUB_WORKSPACE/build/android/DindigulCityBusSimulator-debug.apk"
 
       - name: Upload APK artifact
